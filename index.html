@@ -145,7 +145,8 @@
    Encuentra la cosa — coco-ssd (Apache-2.0) en el navegador
    ========================================================== */
 const $ = (s) => document.querySelector(s);
-const MODELO_URL = "modelo.json";
+// Ruta absoluta al modelo: tfjs resuelve los .bin contra la carpeta de este archivo.
+const MODELO_URL = new URL("modelo.json", window.location.href).href;
 
 // Objetos del juego: solo clases que existen en coco-ssd.
 const OBJETOS = [
