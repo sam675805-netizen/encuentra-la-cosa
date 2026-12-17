@@ -81,6 +81,12 @@
   .lista b{color:var(--txt)}
   .estado{font-size:15px; color:var(--dim); margin-top:14px; text-align:center}
   .estado.ok{color:var(--ok)} .estado.err{color:var(--err)}
+  .carga{margin-top:16px; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:12px 14px}
+  .carga .linea{display:flex; justify-content:space-between; align-items:baseline; gap:10px; font-size:16px; color:var(--dim)}
+  .carga .linea b{font-size:22px; color:var(--acc); font-variant-numeric:tabular-nums}
+  .carga .barra{height:12px; border-radius:7px; background:#20242f; overflow:hidden; margin-top:8px}
+  .carga .barra i{display:block; height:100%; width:0%; background:linear-gradient(90deg,var(--acc2),var(--acc)); transition:width .25s}
+  .carga .detalle{margin-top:6px; font-size:14px; color:#7c8496}
   footer{color:#4d5566; font-size:13px; text-align:center; padding:14px 0 4px}
 </style>
 </head>
@@ -90,10 +96,14 @@
 <section class="pantalla activa" id="inicio">
   <h1>Encuentra la cosa</h1>
   <p class="sub">Apunta la cámara y encuentra lo que te pido. La imagen se procesa en tu teléfono.</p>
+  <div class="carga" id="cajaCarga">
+    <div class="linea"><span id="txtCarga">Cargando el modelo</span><b id="pctCarga">0%</b></div>
+    <div class="barra"><i id="barraCarga"></i></div>
+    <div class="detalle" id="detalleCarga">—</div>
+  </div>
 
   <button class="grande" id="btnJugar">Jugar a encontrar</button>
   <button class="grande alt" id="btnPersonas">Contar personas</button>
-  <p class="sub" style="margin-top:14px">El segundo modo («atrapa con la mano») va después, cuando este funcione sin internet.</p>
 
   <h2 style="margin-top:26px">Cómo va</h2>
   <p class="lista">
@@ -106,7 +116,8 @@
     Solo reconoce las clases de ese modelo; la lista del juego está limitada a esas.
   </p>
 
-  <p class="estado" id="estadoInicio">Cargando el modelo…</p>
+  <p class="estado" id="estadoInicio"></p>
+  <button class="chico oculto" id="btnReintentar" style="width:100%; margin-top:10px">Reintentar la carga del modelo</button>
   <footer>El juego necesita cámara y HTTPS. Si algo falla, aquí se dice.</footer>
 </section>
 
@@ -254,17 +265,89 @@ function textoCamara(e) {
 }
 
 /* ---------------- modelo ---------------- */
+// Bytes del modelo completo (modelo.json + los 5 .bin): sirve para la barra de avance.
+const TOTAL_MODELO = 18277473;
+let bytesModelo = 0, inicioCarga = performance.now(), cargando = false, pendiente = null;
+
+// Cuenta los bytes que van pasando mientras TensorFlow.js descarga el modelo.
+function contarDescarga() {
+  if (!window.fetch || !window.Response || !window.TransformStream) return;
+  const original = window.fetch.bind(window);
+  window.fetch = async function (entrada, init) {
+    const res = await original(entrada, init);
+    try {
+      const url = (typeof entrada === "string") ? entrada : ((entrada && entrada.url) || "");
+      if (!/modelo\.json|modelo-\d\.bin/.test(url) || !res.body) return res;
+      const flujo = res.body.pipeThrough(new TransformStream({
+        transform(trozo, ctrl) { bytesModelo += trozo.byteLength; pintarCarga(); ctrl.enqueue(trozo); }
+      }));
+      return new Response(flujo, { status: res.status, statusText: res.statusText, headers: res.headers });
+    } catch (e) { return res; }
+  };
+}
+
+function pintarCarga() {
+  const pct = Math.max(0, Math.min(100, Math.round(bytesModelo / TOTAL_MODELO * 100)));
+  $("#barraCarga").style.width = pct + "%";
+  $("#pctCarga").textContent = pct + "%";
+  const seg = Math.round((performance.now() - inicioCarga) / 1000);
+  $("#detalleCarga").textContent = (bytesModelo / 1048576).toFixed(1) + " de " + (TOTAL_MODELO / 1048576).toFixed(1) + " MB · " + seg + " s";
+  if (juego.modelo === "cargando" && pct < 100) $("#txtCarga").textContent = "Cargando el modelo";
+}
+
 async function cargarModelo() {
+  if (cargando) return;
+  cargando = true;
+  juego.modelo = "cargando";
+  bytesModelo = 0;
+  inicioCarga = performance.now();
+  $("#cajaCarga").classList.remove("oculto");
+  $("#btnReintentar").classList.add("oculto");
+  $("#txtCarga").textContent = "Cargando el modelo";
+  estadoInicio("");
+  pintarCarga();
+  const reloj = setInterval(pintarCarga, 400);
   try {
     if (typeof tf === "undefined" || typeof cocoSsd === "undefined")
-      throw new Error("no cargaron los archivos locales de TensorFlow.js y coco-ssd");
+      throw new Error("no cargaron tf.min.js y coco-ssd.min.js de la carpeta");
+    contarDescarga();
     modelo = await cocoSsd.load({ base: "lite_mobilenet_v2", modelUrl: MODELO_URL });
+    clearInterval(reloj);
     juego.modelo = "listo";
-    estadoInicio("Modelo listo. Toca «Jugar a encontrar».", "ok");
+    const seg = ((performance.now() - inicioCarga) / 1000).toFixed(1);
+    $("#txtCarga").textContent = "Modelo listo en " + seg + " s";
+    $("#barraCarga").style.width = "100%";
+    $("#pctCarga").textContent = "100%";
+    $("#detalleCarga").textContent = (TOTAL_MODELO / 1048576).toFixed(1) + " MB cargados";
+    estadoInicio("Ya puedes jugar.", "ok");
+    if (pendiente) {
+      const cual = pendiente; pendiente = null;
+      if (cual === "juego") $("#btnJugar").click(); else $("#btnPersonas").click();
+    }
   } catch (e) {
+    clearInterval(reloj);
     juego.modelo = "error";
-    estadoInicio("No cargué el modelo de objetos: " + (e && e.message ? e.message : e) + ". Revisa la conexión y recarga.", "err");
+    const msg = (e && e.message) ? e.message : String(e);
+    estadoInicio("No cargué el modelo: " + msg + ". Toca Reintentar.", "err");
+    $("#txtCarga").textContent = "Falló la carga";
+    $("#detalleCarga").textContent = "Se descargaron " + (bytesModelo / 1048576).toFixed(1) + " de " + (TOTAL_MODELO / 1048576).toFixed(1) + " MB.";
+    $("#btnReintentar").classList.remove("oculto");
+  } finally {
+    cargando = false;
   }
+}
+
+// Si toca un modo antes de que el modelo esté listo, se arranca solo al terminar.
+function quererModo(cual) {
+  if (juego.modelo === "listo") return true;
+  if (juego.modelo === "error") {
+    estadoInicio("El modelo no cargó. Toca «Reintentar la carga del modelo».", "err");
+    $("#btnReintentar").classList.remove("oculto");
+    return false;
+  }
+  pendiente = cual;
+  estadoInicio("Falta poco (" + $("#pctCarga").textContent + "). Empieza solo en cuanto termine de cargar.", "");
+  return false;
 }
 
 /* ---------------- juego: detección ---------------- */
@@ -404,7 +487,7 @@ function terminar() {
 
 /* ---------------- juego: arranque ---------------- */
 $("#btnJugar").addEventListener("click", async () => {
-  if (juego.modelo !== "listo") { estadoInicio("El modelo todavía no está listo. Espera un momento y vuelve a tocar.", "err"); return; }
+  if (!quererModo("juego")) return;
   mostrar("#juego");
   try {
     await abrirCamara(videoJuego);
@@ -451,13 +534,9 @@ function alertaPersona() {
 }
 
 async function abrirPersonas() {
+  if (!quererModo("personas")) return;
   mostrar("#personas");
   const avisoVeo = $("#veoPersonas");
-  if (juego.modelo !== "listo") {
-    avisoVeo.textContent = "El modelo todavía no está listo. Espera un momento y vuelve a entrar.";
-    avisoVeo.classList.add("on");
-    return;
-  }
   try { await abrirCamara(videoPersonas); }
   catch (e) { avisoVeo.textContent = textoCamara(e); avisoVeo.classList.add("on"); return; }
   personas.activo = true;
@@ -512,6 +591,7 @@ $("#btnReiniciarPersonas").addEventListener("click", () => {
 
 /* ---------------- arranque ---------------- */
 window.addEventListener("error", (e) => estadoInicio("Error en la página: " + (e.message || "desconocido"), "err"));
+$("#btnReintentar").addEventListener("click", () => { juego.modelo = "cargando"; cargarModelo(); });
 cargarModelo();
 
 // Gancho de prueba: fija el objeto pedido sin esperar al azar.
