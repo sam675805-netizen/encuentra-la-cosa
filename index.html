@@ -60,6 +60,11 @@
     padding:24px; background:rgba(6,7,11,.82); font-size:28px; font-weight:800}
   #aviso.on{display:flex}
   #aviso.bien{color:var(--ok)} #aviso.mal{color:var(--err)}
+  #alertaPersonas{position:absolute; left:12px; right:12px; top:12px; display:none; padding:14px 16px;
+    border-radius:16px; background:rgba(251,113,133,.92); color:#2b0710; font-size:24px; font-weight:900;
+    text-align:center; letter-spacing:.3px}
+  #alertaPersonas.on{display:block}
+  #cuentaPersonas{font-size:56px !important; color:var(--acc) !important; line-height:1}
   .veo{margin-top:10px; font-size:15px; color:#cfd6e6; background:var(--card); border:1px solid var(--line);
     border-radius:12px; padding:8px 12px; display:none}
   .veo.on{display:block}
@@ -87,6 +92,7 @@
   <p class="sub">Apunta la cámara y encuentra lo que te pido. La imagen se procesa en tu teléfono.</p>
 
   <button class="grande" id="btnJugar">Jugar a encontrar</button>
+  <button class="grande alt" id="btnPersonas">Contar personas</button>
   <p class="sub" style="margin-top:14px">El segundo modo («atrapa con la mano») va después, cuando este funcione sin internet.</p>
 
   <h2 style="margin-top:26px">Cómo va</h2>
@@ -127,6 +133,30 @@
   <div class="fila" style="margin-top:10px">
     <button class="chico" id="btnSaltar">Saltar</button>
     <button class="chico" id="btnSalirJuego">Salir</button>
+  </div>
+</section>
+
+<!-- ================= PERSONAS ================= -->
+<section class="pantalla" id="personas">
+  <div class="cabecera">
+    <div class="tarjeta">
+      <div class="pedido">Personas en la cámara:<b id="cuentaPersonas">0</b></div>
+    </div>
+    <div class="marcador">
+      <div class="tarjeta">entradas<b id="entradas">0</b></div>
+      <div class="tarjeta">máximo<b id="maximo">0</b></div>
+      <div class="tarjeta">avisos<b id="avisosN">0</b></div>
+    </div>
+  </div>
+  <div class="escena" id="escenaPersonas">
+    <video id="videoPersonas" playsinline autoplay muted></video>
+    <canvas id="lienzoPersonas"></canvas>
+    <div id="alertaPersonas">¡ENTRÓ ALGUIEN!</div>
+  </div>
+  <div class="veo" id="veoPersonas"></div>
+  <div class="fila" style="margin-top:10px">
+    <button class="chico" id="btnReiniciarPersonas">Reiniciar</button>
+    <button class="chico" id="btnSalirPersonas">Salir</button>
   </div>
 </section>
 
@@ -394,6 +424,91 @@ $("#btnSaltar").addEventListener("click", () => { if (juego.enJuego) { juego.enJ
 $("#btnSalirJuego").addEventListener("click", () => { juego.enJuego = false; clearInterval(temporizador); mostrar("#inicio"); });
 $("#btnOtraVez").addEventListener("click", () => $("#btnJugar").click());
 $("#btnInicio").addEventListener("click", () => mostrar("#inicio"));
+
+/* ==========================================================
+   MODO PERSONAS: contador y aviso cuando entra alguien
+   ========================================================== */
+const videoPersonas = $("#videoPersonas"), lienzoP = $("#lienzoPersonas"), ctxP = lienzoP.getContext("2d");
+const personas = { activo: false, ahora: 0, entradas: 0, maximo: 0, avisos: 0, dentro: false, detecciones: [] };
+window.personasEstado = personas;
+
+function pintarPersonas() {
+  $("#cuentaPersonas").textContent = personas.ahora;
+  $("#entradas").textContent = personas.entradas;
+  $("#maximo").textContent = personas.maximo;
+  $("#avisosN").textContent = personas.avisos;
+}
+
+function alertaPersona() {
+  personas.avisos++;
+  const el = $("#alertaPersonas");
+  el.classList.add("on");
+  el.textContent = personas.ahora > 1 ? ("¡ENTRARON " + personas.ahora + " PERSONAS!") : "¡ENTRÓ ALGUIEN!";
+  clearTimeout(alertaPersona._t);
+  alertaPersona._t = setTimeout(() => el.classList.remove("on"), 6000);
+  pitido(1200, 0.15); setTimeout(() => pitido(900, 0.25), 170);
+  if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate([80, 60, 80, 60, 120]);
+}
+
+async function abrirPersonas() {
+  mostrar("#personas");
+  const avisoVeo = $("#veoPersonas");
+  if (juego.modelo !== "listo") {
+    avisoVeo.textContent = "El modelo todavía no está listo. Espera un momento y vuelve a entrar.";
+    avisoVeo.classList.add("on");
+    return;
+  }
+  try { await abrirCamara(videoPersonas); }
+  catch (e) { avisoVeo.textContent = textoCamara(e); avisoVeo.classList.add("on"); return; }
+  personas.activo = true;
+  personas.ahora = 0; personas.entradas = 0; personas.maximo = 0; personas.avisos = 0; personas.dentro = false;
+  pintarPersonas();
+  buclePersonas();
+}
+
+async function buclePersonas() {
+  if (!personas.activo) return;
+  if (videoPersonas.readyState >= 2) {
+    try {
+      const preds = await modelo.detect(videoPersonas, 20);
+      const gente = preds.filter((p) => p.class === "person" && p.score > 0.5);
+      personas.detecciones = gente.map((p) => Math.round(p.score * 100));
+      if (lienzoP.width !== videoPersonas.videoWidth) {
+        lienzoP.width = videoPersonas.videoWidth; lienzoP.height = videoPersonas.videoHeight;
+      }
+      ctxP.clearRect(0, 0, lienzoP.width, lienzoP.height);
+      for (const p of gente) {
+        const [x, y, an, al] = p.bbox;
+        ctxP.lineWidth = 6; ctxP.strokeStyle = "#4ade80"; ctxP.strokeRect(x, y, an, al);
+        ctxP.font = "bold 22px system-ui";
+        ctxP.fillStyle = "rgba(74,222,128,.95)";
+        ctxP.fillRect(x, Math.max(0, y - 30), 170, 30);
+        ctxP.fillStyle = "#06210f";
+        ctxP.fillText("persona " + Math.round(p.score * 100) + "%", x + 6, Math.max(22, y - 9));
+      }
+      personas.ahora = gente.length;
+      if (personas.ahora > personas.maximo) personas.maximo = personas.ahora;
+      if (personas.ahora > 0 && !personas.dentro) { personas.dentro = true; personas.entradas++; alertaPersona(); }
+      else if (personas.ahora === 0 && personas.dentro) { personas.dentro = false; }
+      pintarPersonas();
+      $("#veoPersonas").textContent = personas.ahora
+        ? ("Veo " + personas.ahora + (personas.ahora === 1 ? " persona." : " personas."))
+        : "No veo a nadie.";
+      $("#veoPersonas").classList.add("on");
+    } catch (e) {
+      $("#veoPersonas").textContent = "Error al analizar la imagen: " + (e && e.message ? e.message : e);
+      $("#veoPersonas").classList.add("on");
+    }
+  }
+  setTimeout(buclePersonas, 300);
+}
+
+$("#btnPersonas").addEventListener("click", abrirPersonas);
+$("#btnSalirPersonas").addEventListener("click", () => { personas.activo = false; mostrar("#inicio"); });
+$("#btnReiniciarPersonas").addEventListener("click", () => {
+  personas.entradas = 0; personas.maximo = 0; personas.avisos = 0; personas.dentro = personas.ahora > 0;
+  pintarPersonas();
+});
 
 /* ---------------- arranque ---------------- */
 window.addEventListener("error", (e) => estadoInicio("Error en la página: " + (e.message || "desconocido"), "err"));
