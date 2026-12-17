@@ -238,16 +238,39 @@ function pitido(frec, dur, tipo) {
 }
 
 /* ---------------- cámara ---------------- */
+let streamActual = null;
+
+function soltarCamara() {
+  if (streamActual) {
+    try { streamActual.getTracks().forEach((t) => t.stop()); } catch (e) {}
+    streamActual = null;
+  }
+}
+
+// Si a los 4 s el video no tiene imagen, se dice en pantalla (no se queda negro en silencio).
+function vigilarImagen(video) {
+  setTimeout(() => {
+    if (video.videoWidth) return;
+    const el = (video.id === "videoPersonas") ? $("#veoPersonas") : $("#veo");
+    if (!el) return;
+    el.textContent = "La cámara no está dando imagen. Cierra las otras apps que la usan (o el otro modo del juego) y vuelve a entrar.";
+    el.classList.add("on");
+  }, 4000);
+}
+
 async function abrirCamara(video) {
   if (!window.isSecureContext) throw new Error("La cámara necesita HTTPS. Abre el enlace publicado, no el archivo guardado.");
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
     throw new Error("Este navegador no da acceso a la cámara.");
+  soltarCamara();  // en Android dos camaras abiertas a la vez suelen dar imagen negra
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: false,
     video: { facingMode: { ideal: "environment" }, width: { ideal: 960 }, height: { ideal: 720 } }
   });
+  streamActual = stream;
   video.srcObject = stream;
   await video.play().catch(() => {});
+  vigilarImagen(video);
   const fijar = () => {
     const esc = video.parentElement;
     if (esc && video.videoWidth) esc.style.aspectRatio = video.videoWidth + " / " + video.videoHeight;
@@ -337,17 +360,21 @@ async function cargarModelo() {
   }
 }
 
-// Si toca un modo antes de que el modelo esté listo, se arranca solo al terminar.
-function quererModo(cual) {
-  if (juego.modelo === "listo") return true;
+// Espera a que el modelo esté listo y entonces arranca solo el modo.
+function esperarModelo(alListo, elError) {
+  if (juego.modelo === "listo") { alListo(); return; }
   if (juego.modelo === "error") {
-    estadoInicio("El modelo no cargó. Toca «Reintentar la carga del modelo».", "err");
+    const t = "El modelo no cargó. Sal al menú y toca «Reintentar la carga del modelo».";
+    if (elError) { elError.textContent = t; elError.classList.add("on"); }
+    estadoInicio(t, "err");
     $("#btnReintentar").classList.remove("oculto");
-    return false;
+    return;
   }
-  pendiente = cual;
-  estadoInicio("Falta poco (" + $("#pctCarga").textContent + "). Empieza solo en cuanto termine de cargar.", "");
-  return false;
+  if (elError) {
+    elError.textContent = "Cámara lista. Cargando el modelo: " + $("#pctCarga").textContent + " — empieza solo en cuanto termine.";
+    elError.classList.add("on");
+  }
+  setTimeout(() => esperarModelo(alListo, elError), 500);
 }
 
 /* ---------------- juego: detección ---------------- */
@@ -487,7 +514,6 @@ function terminar() {
 
 /* ---------------- juego: arranque ---------------- */
 $("#btnJugar").addEventListener("click", async () => {
-  if (!quererModo("juego")) return;
   mostrar("#juego");
   try {
     await abrirCamara(videoJuego);
@@ -498,13 +524,19 @@ $("#btnJugar").addEventListener("click", async () => {
     return;
   }
   juego.puntos = 0; juego.racha = 0; juego.ronda = 0; juego.encontrados = 0;
-  juego.enJuego = true;
-  nuevaRonda();
-  bucle();
+  const empezar = () => {
+    if (!$("#juego").classList.contains("activa")) return;
+    $("#veo").classList.remove("on");
+    juego.enJuego = true;
+    nuevaRonda();
+    bucle();
+  };
+  if (juego.modelo !== "listo") { esperarModelo(empezar, $("#veo")); return; }
+  empezar();
 });
 
 $("#btnSaltar").addEventListener("click", () => { if (juego.enJuego) { juego.enJuego = false; clearInterval(temporizador); siguienteRonda(200); } });
-$("#btnSalirJuego").addEventListener("click", () => { juego.enJuego = false; clearInterval(temporizador); mostrar("#inicio"); });
+$("#btnSalirJuego").addEventListener("click", () => { juego.enJuego = false; clearInterval(temporizador); soltarCamara(); mostrar("#inicio"); });
 $("#btnOtraVez").addEventListener("click", () => $("#btnJugar").click());
 $("#btnInicio").addEventListener("click", () => mostrar("#inicio"));
 
@@ -534,15 +566,20 @@ function alertaPersona() {
 }
 
 async function abrirPersonas() {
-  if (!quererModo("personas")) return;
   mostrar("#personas");
   const avisoVeo = $("#veoPersonas");
   try { await abrirCamara(videoPersonas); }
   catch (e) { avisoVeo.textContent = textoCamara(e); avisoVeo.classList.add("on"); return; }
-  personas.activo = true;
-  personas.ahora = 0; personas.entradas = 0; personas.maximo = 0; personas.avisos = 0; personas.dentro = false;
-  pintarPersonas();
-  buclePersonas();
+  const empezar = () => {
+    if (!$("#personas").classList.contains("activa")) return;
+    avisoVeo.classList.remove("on");
+    personas.activo = true;
+    personas.ahora = 0; personas.entradas = 0; personas.maximo = 0; personas.avisos = 0; personas.dentro = false;
+    pintarPersonas();
+    buclePersonas();
+  };
+  if (juego.modelo !== "listo") { esperarModelo(empezar, avisoVeo); return; }
+  empezar();
 }
 
 async function buclePersonas() {
@@ -583,7 +620,7 @@ async function buclePersonas() {
 }
 
 $("#btnPersonas").addEventListener("click", abrirPersonas);
-$("#btnSalirPersonas").addEventListener("click", () => { personas.activo = false; mostrar("#inicio"); });
+$("#btnSalirPersonas").addEventListener("click", () => { personas.activo = false; soltarCamara(); mostrar("#inicio"); });
 $("#btnReiniciarPersonas").addEventListener("click", () => {
   personas.entradas = 0; personas.maximo = 0; personas.avisos = 0; personas.dentro = personas.ahora > 0;
   pintarPersonas();
