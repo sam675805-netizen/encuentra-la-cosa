@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#06070b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Encuentra la cosa</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2306070b'/%3E%3Ccircle cx='29' cy='29' r='15' fill='none' stroke='%234dd6ff' stroke-width='6'/%3E%3Cpath d='M40 40 L53 53' stroke='%23fb7185' stroke-width='7' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#06070b; --card:#12141c; --card2:#171a24; --line:#272c3b;
+    --txt:#eef1f8; --dim:#9aa3b8; --acc:#4dd6ff; --acc2:#7c5cff;
+    --ok:#4ade80; --warn:#fbbf24; --err:#fb7185;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0; padding:0; height:100%; background:var(--bg); color:var(--txt);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; font-size:19px; line-height:1.3;
+    overscroll-behavior:none}
+  body{display:flex; flex-direction:column; min-height:100%}
+  .pantalla{display:none; flex:1; flex-direction:column; padding:16px 16px calc(18px + env(safe-area-inset-bottom))}
+  .pantalla.activa{display:flex}
+  h1{font-size:34px; line-height:1.05; margin:10px 0 6px; letter-spacing:-.5px}
+  h2{font-size:22px; margin:0 0 8px}
+  .sub{color:var(--dim); font-size:17px; margin:0 0 18px}
+  .grande{width:100%; min-height:86px; margin-top:12px; border-radius:20px; border:1px solid #2b4a63;
+    background:linear-gradient(180deg,#123246,#0d2333); color:var(--acc); font-size:22px; font-weight:800;
+    font-family:inherit; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px}
+  .grande:active{transform:scale(.98)}
+  .grande.alt{background:linear-gradient(180deg,#231a3d,#171029); border-color:#3d2f66; color:#c4b5fd}
+  .grande:disabled{opacity:.45; color:var(--dim); border-color:var(--line); background:var(--card)}
+  .chico{min-height:58px; border-radius:16px; border:1px solid var(--line); background:var(--card2);
+    color:var(--txt); font-size:17px; font-weight:700; font-family:inherit; cursor:pointer; padding:0 16px}
+  .fila{display:flex; gap:10px}
+  .fila > *{flex:1}
+
+  /* ---------- juego ---------- */
+  #juego{padding:14px 14px calc(18px + env(safe-area-inset-bottom))}
+  .cabecera{display:flex; flex-direction:column; gap:8px; margin-bottom:10px}
+  .escena{position:relative; width:100%; aspect-ratio:4/3; background:#000; overflow:hidden; border-radius:18px; border:1px solid var(--line)}
+  .escena video{position:absolute; inset:0; width:100%; height:100%; object-fit:fill; display:block}
+  .escena canvas{position:absolute; inset:0; width:100%; height:100%}
+  .tarjeta{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:10px 14px}
+  .pedido{font-size:16px; color:var(--dim)}
+  .pedido b{display:block; font-size:30px; color:var(--txt); line-height:1.15; margin-top:2px}
+  .marcador{display:flex; gap:8px}
+  .marcador .tarjeta{flex:1; text-align:center; font-size:14px; color:var(--dim)}
+  .marcador b{display:block; font-size:24px; color:var(--acc); font-variant-numeric:tabular-nums}
+  .tiempo{height:10px; border-radius:6px; background:#20242f; overflow:hidden; margin-top:10px}
+  .tiempo i{display:block; height:100%; width:100%; background:linear-gradient(90deg,var(--ok),var(--warn))}
+  .mantener{height:10px; border-radius:6px; background:#20242f; overflow:hidden; margin-top:8px}
+  .mantener i{display:block; height:100%; width:0%; background:linear-gradient(90deg,var(--acc),var(--ok))}
+  .abajo{position:absolute; left:0; right:0; bottom:0; padding:0 14px calc(14px + env(safe-area-inset-bottom));
+    display:flex; gap:10px}
+  .abajo button{flex:1; min-height:62px; border-radius:16px; border:1px solid var(--line);
+    background:rgba(18,20,28,.9); color:var(--txt); font-size:18px; font-weight:800; font-family:inherit;
+    backdrop-filter:blur(8px)}
+  #aviso{position:absolute; inset:0; display:none; align-items:center; justify-content:center; text-align:center;
+    padding:24px; background:rgba(6,7,11,.82); font-size:28px; font-weight:800}
+  #aviso.on{display:flex}
+  #aviso.bien{color:var(--ok)} #aviso.mal{color:var(--err)}
+  .veo{margin-top:10px; font-size:15px; color:#cfd6e6; background:var(--card); border:1px solid var(--line);
+    border-radius:12px; padding:8px 12px; display:none}
+  .veo.on{display:block}
+
+  /* ---------- atrapa con la mano ---------- */
+  #mano{padding:14px 14px calc(18px + env(safe-area-inset-bottom))}
+  .cae{position:absolute; font-size:44px; will-change:transform; pointer-events:none}
+  #punto{position:absolute; width:44px; height:44px; margin:-22px 0 0 -22px; border-radius:50%;
+    border:3px solid var(--acc); box-shadow:0 0 18px rgba(77,214,255,.6); pointer-events:none; opacity:0;
+    transition:opacity .15s}
+  #punto.vis{opacity:1}
+
+  .lista{color:var(--dim); font-size:16px; line-height:1.6}
+  .lista b{color:var(--txt)}
+  .estado{font-size:15px; color:var(--dim); margin-top:14px; text-align:center}
+  .estado.ok{color:var(--ok)} .estado.err{color:var(--err)}
+  footer{color:#4d5566; font-size:13px; text-align:center; padding:14px 0 4px}
+</style>
+</head>
+<body>
+
+<!-- ================= INICIO ================= -->
+<section class="pantalla activa" id="inicio">
+  <h1>Encuentra la cosa</h1>
+  <p class="sub">Apunta la cámara y encuentra lo que te pido. La imagen se procesa en tu teléfono.</p>
+
+  <button class="grande" id="btnJugar">Jugar a encontrar</button>
+  <p class="sub" style="margin-top:14px">El segundo modo («atrapa con la mano») va después, cuando este funcione sin internet.</p>
+
+  <h2 style="margin-top:26px">Cómo va</h2>
+  <p class="lista">
+    Te pido un objeto y tienes <b>30 segundos</b> para ponerlo frente a la cámara.
+    Si la cámara lo ve y lo mantienes <b>1 segundo</b>, es acierto: <b>+100 puntos</b> y la racha sube.
+    Si se acaba el tiempo, la racha vuelve a cero. Son <b>6 rondas</b>.
+  </p>
+  <p class="lista" style="margin-top:10px">
+    El reconocimiento usa <b>coco-ssd</b> de TensorFlow.js (licencia Apache 2.0), corriendo dentro de la página, sin internet: la librería y el modelo van en la carpeta.
+    Solo reconoce las clases de ese modelo; la lista del juego está limitada a esas.
+  </p>
+
+  <p class="estado" id="estadoInicio">Cargando el modelo…</p>
+  <footer>El juego necesita cámara y HTTPS. Si algo falla, aquí se dice.</footer>
+</section>
+
+<!-- ================= JUEGO ================= -->
+<section class="pantalla" id="juego">
+  <div class="cabecera">
+    <div class="tarjeta">
+      <div class="pedido">Busca:<b id="objetivo">—</b></div>
+      <div class="tiempo"><i id="barraTiempo"></i></div>
+      <div class="mantener"><i id="barraMantener"></i></div>
+    </div>
+    <div class="marcador">
+      <div class="tarjeta">puntos<b id="puntos">0</b></div>
+      <div class="tarjeta">racha<b id="racha">0</b></div>
+      <div class="tarjeta">ronda<b id="ronda">1</b></div>
+    </div>
+  </div>
+  <div class="escena" id="escenaJuego">
+    <video id="videoJuego" playsinline autoplay muted></video>
+    <canvas id="lienzo"></canvas>
+    <div id="aviso"></div>
+  </div>
+  <div class="veo" id="veo"></div>
+  <div class="fila" style="margin-top:10px">
+    <button class="chico" id="btnSaltar">Saltar</button>
+    <button class="chico" id="btnSalirJuego">Salir</button>
+  </div>
+</section>
+
+<!-- ================= FIN ================= -->
+<section class="pantalla" id="fin">
+  <h1 id="finTitulo">Fin</h1>
+  <p class="sub" id="finTexto"></p>
+  <button class="grande" id="btnOtraVez">Jugar otra vez</button>
+  <button class="grande alt" id="btnInicio">Volver al menú</button>
+</section>
+
+<script src="tf.min.js"></script>
+<script src="coco-ssd.min.js"></script>
+<script>
+/* ==========================================================
+   Encuentra la cosa — coco-ssd (Apache-2.0) en el navegador
+   ========================================================== */
+const $ = (s) => document.querySelector(s);
+const MODELO_URL = "modelo.json";
+
+// Objetos del juego: solo clases que existen en coco-ssd.
+const OBJETOS = [
+  { clase: "cup",       esp: "una taza",     emoji: "☕" },
+  { clase: "bottle",    esp: "una botella",  emoji: "🍾" },
+  { clase: "cell phone",esp: "un celular",   emoji: "📱" },
+  { clase: "keyboard",  esp: "un teclado",   emoji: "⌨️" },
+  { clase: "book",      esp: "un libro",     emoji: "📕" },
+  { clase: "chair",     esp: "una silla",    emoji: "🪑" },
+  { clase: "person",    esp: "una persona",  emoji: "🧍" },
+  { clase: "dog",       esp: "un perro",     emoji: "🐕" },
+  { clase: "fork",      esp: "un tenedor",   emoji: "🍴" },
+  { clase: "clock",     esp: "un reloj",     emoji: "🕐" }
+];
+const RONDAS = 6, SEG_POR_RONDA = 30, MANTENER_MS = 1000, UMBRAL = 0.5;
+
+const juego = {
+  modelo: "cargando", objetivo: null, puntos: 0, racha: 0, ronda: 0,
+  detecciones: [], encontrados: 0, tiempoRestante: SEG_POR_RONDA, enJuego: false
+};
+window.juegoEstado = juego;
+
+let modelo = null;
+const videoJuego = $("#videoJuego"), lienzo = $("#lienzo"), ctxL = lienzo.getContext("2d");
+
+/* ---------------- utilidades ---------------- */
+function mostrar(id) {
+  document.querySelectorAll(".pantalla").forEach((s) => s.classList.remove("activa"));
+  $(id).classList.add("activa");
+}
+function estadoInicio(texto, clase) {
+  const el = $("#estadoInicio");
+  el.textContent = texto;
+  el.className = "estado " + (clase || "");
+}
+let audioCtx = null;
+function pitido(frec, dur, tipo) {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = tipo || "sine"; o.frequency.value = frec;
+    g.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.25, audioCtx.currentTime + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); o.stop(audioCtx.currentTime + dur + 0.02);
+  } catch (e) {}
+}
+
+/* ---------------- cámara ---------------- */
+async function abrirCamara(video) {
+  if (!window.isSecureContext) throw new Error("La cámara necesita HTTPS. Abre el enlace publicado, no el archivo guardado.");
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+    throw new Error("Este navegador no da acceso a la cámara.");
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: { ideal: "environment" }, width: { ideal: 960 }, height: { ideal: 720 } }
+  });
+  video.srcObject = stream;
+  await video.play().catch(() => {});
+  const fijar = () => {
+    const esc = video.parentElement;
+    if (esc && video.videoWidth) esc.style.aspectRatio = video.videoWidth + " / " + video.videoHeight;
+  };
+  if (video.videoWidth) fijar();
+  video.addEventListener("loadedmetadata", fijar);
+  return stream;
+}
+function textoCamara(e) {
+  const n = (e && e.name) || "";
+  if (n === "NotAllowedError" || n === "SecurityError") return "Diste permiso denegado o el navegador bloqueó la cámara. Permítela y recarga.";
+  if (n === "NotFoundError" || n === "OverconstrainedError") return "No hay cámara en este dispositivo.";
+  if (n === "NotReadableError") return "La cámara está ocupada por otra aplicación.";
+  return (e && e.message) ? e.message : "No pude abrir la cámara.";
+}
+
+/* ---------------- modelo ---------------- */
+async function cargarModelo() {
+  try {
+    if (typeof tf === "undefined" || typeof cocoSsd === "undefined")
+      throw new Error("no cargaron los archivos locales de TensorFlow.js y coco-ssd");
+    modelo = await cocoSsd.load({ base: "lite_mobilenet_v2", modelUrl: MODELO_URL });
+    juego.modelo = "listo";
+    estadoInicio("Modelo listo. Toca «Jugar a encontrar».", "ok");
+  } catch (e) {
+    juego.modelo = "error";
+    estadoInicio("No cargué el modelo de objetos: " + (e && e.message ? e.message : e) + ". Revisa la conexión y recarga.", "err");
+  }
+}
+
+/* ---------------- juego: detección ---------------- */
+let bucleDeteccion = 0, manteniendoDesde = 0, ultimoCuadro = 0;
+
+function dibujarCajas(preds) {
+  const w = lienzo.width, h = lienzo.height;
+  ctxL.clearRect(0, 0, w, h);
+  for (const p of preds) {
+    const [x, y, an, al] = p.bbox;
+    const esObjetivo = juego.objetivo && p.class === juego.objetivo.clase;
+    ctxL.lineWidth = esObjetivo ? 6 : 3;
+    ctxL.strokeStyle = esObjetivo ? "#4ade80" : "rgba(238,241,248,.65)";
+    ctxL.strokeRect(x, y, an, al);
+    const etiqueta = (p.class + " " + Math.round(p.score * 100) + "%");
+    ctxL.font = "bold 20px system-ui";
+    const anchoTexto = ctxL.measureText(etiqueta).width + 14;
+    ctxL.fillStyle = esObjetivo ? "#4ade80" : "rgba(6,7,11,.75)";
+    ctxL.fillRect(x, Math.max(0, y - 28), anchoTexto, 28);
+    ctxL.fillStyle = esObjetivo ? "#06210f" : "#eef1f8";
+    ctxL.fillText(etiqueta, x + 7, Math.max(20, y - 8));
+  }
+}
+
+async function bucle() {
+  if (!juego.enJuego) return;
+  if (modelo && videoJuego.readyState >= 2) {
+    try {
+      const preds = await modelo.detect(videoJuego, 20);
+      juego.detecciones = preds.map((p) => ({ clase: p.class, puntaje: Math.round(p.score * 100) }));
+      if (lienzo.width !== videoJuego.videoWidth) {
+        lienzo.width = videoJuego.videoWidth; lienzo.height = videoJuego.videoHeight;
+      }
+      dibujarCajas(preds);
+      const vistas = [...new Set(preds.filter((p) => p.score > UMBRAL).map((p) => p.class))];
+      const el = $("#veo");
+      el.textContent = vistas.length ? "La cámara ve: " + vistas.join(", ") : "La cámara no reconoce nada todavía…";
+      el.classList.add("on");
+      comprobarObjetivo(vistas);
+    } catch (e) {
+      $("#veo").textContent = "Error al analizar la imagen: " + (e && e.message ? e.message : e);
+      $("#veo").classList.add("on");
+    }
+  }
+  setTimeout(bucle, 220);
+}
+
+function comprobarObjetivo(vistas) {
+  if (!juego.objetivo) return;
+  const ahora = performance.now();
+  const presente = vistas.includes(juego.objetivo.clase);
+  if (presente) {
+    if (!manteniendoDesde) manteniendoDesde = ahora;
+    const progreso = Math.min(1, (ahora - manteniendoDesde) / MANTENER_MS);
+    $("#barraMantener").style.width = (progreso * 100).toFixed(0) + "%";
+    if (progreso >= 1) acierto();
+  } else {
+    manteniendoDesde = 0;
+    $("#barraMantener").style.width = "0%";
+  }
+}
+
+function acierto() {
+  const ganados = 100 + juego.racha * 25;
+  juego.puntos += ganados;
+  juego.racha++;
+  juego.encontrados++;
+  pintarMarcador();
+  pitido(880, 0.12); setTimeout(() => pitido(1320, 0.16), 110);
+  if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate([40, 60, 40]);
+  avisar("¡" + juego.objetivo.esp.toUpperCase() + "! +" + ganados, "bien", 1300);
+  siguienteRonda(1300);
+}
+
+function fallo() {
+  juego.racha = 0;
+  pintarMarcador();
+  pitido(220, 0.35, "sawtooth");
+  avisar("Se acabó el tiempo", "mal", 1300);
+  siguienteRonda(1300);
+}
+
+let temporizador = 0, avisoTimer = 0;
+function avisar(texto, clase, ms) {
+  const el = $("#aviso");
+  el.textContent = texto;
+  el.className = "on " + clase;
+  clearTimeout(avisoTimer);
+  avisoTimer = setTimeout(() => { el.className = ""; }, ms || 1200);
+}
+
+function pintarMarcador() {
+  $("#puntos").textContent = juego.puntos;
+  $("#racha").textContent = juego.racha;
+  $("#ronda").textContent = Math.min(juego.ronda, RONDAS);
+}
+
+function nuevaRonda() {
+  if (juego.ronda >= RONDAS) return terminar();
+  juego.ronda++;
+  let elegido;
+  do { elegido = OBJETOS[Math.floor(Math.random() * OBJETOS.length)]; }
+  while (juego.objetivo && elegido.clase === juego.objetivo.clase && OBJETOS.length > 1);
+  juego.objetivo = elegido;
+  juego.tiempoRestante = SEG_POR_RONDA;
+  manteniendoDesde = 0;
+  $("#barraMantener").style.width = "0%";
+  $("#objetivo").textContent = elegido.emoji + " " + elegido.esp;
+  pintarMarcador();
+  clearInterval(temporizador);
+  const inicio = performance.now();
+  temporizador = setInterval(() => {
+    if (!juego.enJuego) return clearInterval(temporizador);
+    const pasado = (performance.now() - inicio) / 1000;
+    juego.tiempoRestante = Math.max(0, SEG_POR_RONDA - pasado);
+    $("#barraTiempo").style.width = (juego.tiempoRestante / SEG_POR_RONDA * 100).toFixed(1) + "%";
+    if (juego.tiempoRestante <= 0) { clearInterval(temporizador); fallo(); }
+  }, 100);
+}
+
+function siguienteRonda(espera) {
+  juego.enJuego = false;
+  clearInterval(temporizador);
+  setTimeout(() => {
+    if ($("#juego").classList.contains("activa")) { juego.enJuego = true; nuevaRonda(); }
+  }, espera || 0);
+}
+
+function terminar() {
+  juego.enJuego = false;
+  clearInterval(temporizador);
+  mostrar("#fin");
+  $("#finTitulo").textContent = juego.puntos + " puntos";
+  $("#finTexto").textContent = "Encontraste " + juego.encontrados + " de " + RONDAS + " objetos. " +
+    (juego.puntos >= 500 ? "Muy bien." : "Otra vuelta y sube el récord.");
+}
+
+/* ---------------- juego: arranque ---------------- */
+$("#btnJugar").addEventListener("click", async () => {
+  if (juego.modelo !== "listo") { estadoInicio("El modelo todavía no está listo. Espera un momento y vuelve a tocar.", "err"); return; }
+  mostrar("#juego");
+  try {
+    await abrirCamara(videoJuego);
+  } catch (e) {
+    $("#veo").textContent = textoCamara(e);
+    $("#veo").classList.add("on");
+    $("#objetivo").textContent = "sin cámara";
+    return;
+  }
+  juego.puntos = 0; juego.racha = 0; juego.ronda = 0; juego.encontrados = 0;
+  juego.enJuego = true;
+  nuevaRonda();
+  bucle();
+});
+
+$("#btnSaltar").addEventListener("click", () => { if (juego.enJuego) { juego.enJuego = false; clearInterval(temporizador); siguienteRonda(200); } });
+$("#btnSalirJuego").addEventListener("click", () => { juego.enJuego = false; clearInterval(temporizador); mostrar("#inicio"); });
+$("#btnOtraVez").addEventListener("click", () => $("#btnJugar").click());
+$("#btnInicio").addEventListener("click", () => mostrar("#inicio"));
+
+/* ---------------- arranque ---------------- */
+window.addEventListener("error", (e) => estadoInicio("Error en la página: " + (e.message || "desconocido"), "err"));
+cargarModelo();
+
+// Gancho de prueba: fija el objeto pedido sin esperar al azar.
+window.juegoDebug = {
+  forzarObjetivo(clase) {
+    const o = OBJETOS.find((x) => x.clase === clase);
+    if (!o) return null;
+    juego.objetivo = o;
+    $("#objetivo").textContent = o.emoji + " " + o.esp;
+    return o.esp;
+  },
+  estado: () => juego
+};
+</script>
+</body>
+</html>
